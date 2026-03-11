@@ -1,0 +1,201 @@
+<div
+  id="settings-popup"
+  class="fixed inset-0 bg-stone-900/40 backdrop-blur-sm flex items-center justify-center z-50
+         opacity-0 pointer-events-none transition-all duration-300 ease-out">
+  <div
+    id="settings-content"
+    class="bg-[#fafaf9] rounded-3xl p-8 w-full max-w-sm shadow-2xl relative
+           opacity-0 scale-95 translate-y-4 transition-all duration-300 ease-out border border-stone-100">
+    <button
+      id="closeSettings"
+      class="absolute top-4 right-4 p-2 text-stone-400 hover:text-stone-900 hover:bg-stone-200 rounded-full transition-colors">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke-width="2"
+        stroke="currentColor"
+        class="w-5 h-5">
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M6 18L18 6M6 6l12 12"></path>
+      </svg>
+    </button>
+
+    <h2
+      class="text-2xl font-serif font-bold text-stone-900 mb-6 border-b border-stone-200 pb-2">
+      Settings
+    </h2>
+
+    <div class="flex flex-col gap-3">
+      <button
+        id="export-csv-btn"
+        class="flex items-center gap-3 w-full bg-white border border-stone-200 rounded-xl p-4 hover:bg-stone-50 transition-all text-left group">
+        <div
+          class="bg-stone-100 p-2 rounded-lg text-stone-600 group-hover:bg-stone-200 group-hover:text-stone-900 transition-colors">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-5 h-5">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"
+            ></path>
+          </svg>
+        </div>
+        <div>
+          <span class="block font-semibold text-stone-900">Export CSV</span>
+          <span class="text-xs text-stone-500"
+            >Download all expenses as a file</span
+          >
+        </div>
+      </button>
+
+      <button
+        onclick="window.location.reload()"
+        class="flex items-center gap-3 w-full bg-white border border-stone-200 rounded-xl p-4 hover:bg-stone-50 transition-all text-left group">
+        <div
+          class="bg-stone-100 p-2 rounded-lg text-stone-600 group-hover:bg-stone-200 group-hover:text-stone-900 transition-colors">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-5 h-5">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"
+            ></path>
+          </svg>
+        </div>
+        <div>
+          <span class="block font-semibold text-stone-900">Refresh Data</span>
+          <span class="text-xs text-stone-500">Reload the latest data</span>
+        </div>
+      </button>
+
+      <button
+        id="logout-btn"
+        class="flex items-center gap-3 w-full bg-white border border-stone-200 rounded-xl p-4 hover:bg-stone-50 transition-all text-left group mt-auto">
+        <div
+          class="bg-red-50 p-2 rounded-lg text-red-500 group-hover:bg-red-100 group-hover:text-red-600 transition-colors">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-5 h-5">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12"
+            ></path>
+          </svg>
+        </div>
+        <div>
+          <span
+            class="block font-semibold text-stone-900 group-hover:text-red-700"
+            >Logout</span
+          >
+          <span class="text-xs text-stone-500">Sign out of your account</span>
+        </div>
+      </button>
+    </div>
+
+    <div class="mt-8 text-center">
+      <p class="text-xs text-stone-400 font-medium tracking-wide uppercase">
+        Wedding Planner v1.0
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { collection, getDocs } from "firebase/firestore";
+  import { signOut } from "firebase/auth";
+  import { db, auth } from "../lib/firebase";
+
+  const settingsPopup = document.getElementById("settings-popup");
+  const closeBtn = document.getElementById("closeSettings");
+
+  function openSettings() {
+    if (!settingsPopup) return;
+    settingsPopup.classList.remove("opacity-0", "pointer-events-none");
+    const content = settingsPopup.querySelector("#settings-content");
+    content?.classList.remove("opacity-0", "scale-95", "translate-y-4");
+  }
+
+  function closeSettings() {
+    if (!settingsPopup) return;
+    settingsPopup.classList.add("opacity-0", "pointer-events-none");
+    const content = settingsPopup.querySelector("#settings-content");
+    content?.classList.add("opacity-0", "scale-95", "translate-y-4");
+  }
+
+  // GLOBAL EVENT LISTENER FOR EXTERNAL BUTTON
+  document.addEventListener("open-settings", () => {
+    openSettings();
+  });
+
+  closeBtn?.addEventListener("click", closeSettings);
+  settingsPopup?.addEventListener("click", (e) => {
+    if (e.target === settingsPopup) closeSettings();
+  });
+
+  // EXPORT CSV LOGIC
+  const exportBtn = document.getElementById("export-csv-btn");
+  exportBtn?.addEventListener("click", async () => {
+    try {
+      const expensesCol = collection(db, "expenses");
+      const snapshot = await getDocs(expensesCol);
+
+      let csvContent = "data:text/csv;charset=utf-8,";
+      csvContent += "Name,Amount,Paid,Category,Status,Payment Method\r\n";
+
+      snapshot.docs.forEach((doc) => {
+        const data = doc.data();
+        const row = [
+          `"${data.name || ""}"`,
+          data.amount || 0,
+          data.paid || 0,
+          data.category || "other",
+          data.status || "purchased",
+          data.method || "cash",
+        ].join(",");
+        csvContent += row + "\r\n";
+      });
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", "wedding_expenses.csv");
+      document.body.appendChild(link); // Required for FF
+      link.click();
+      document.body.removeChild(link);
+
+      closeSettings();
+    } catch (e) {
+      console.error("Error exporting CSV:", e);
+      alert("Failed to export data.");
+    }
+  });
+
+  // LOGOUT
+  const logoutBtn = document.getElementById("logout-btn");
+  logoutBtn?.addEventListener("click", async () => {
+    try {
+      await signOut(auth);
+      window.location.href = "/login";
+    } catch (e) {
+      console.error("Logout failed:", e);
+    }
+  });
+</script>

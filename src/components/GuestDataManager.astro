@@ -1,0 +1,144 @@
+<script>
+  import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
+  import { db, auth } from "../lib/firebase";
+
+  const guestsCol = collection(db, "guests");
+  let unsubscribe: any = null;
+
+  auth.onAuthStateChanged((user) => {
+    if (user) {
+      startListening();
+    } else {
+      if (unsubscribe) unsubscribe();
+    }
+  });
+
+  function startListening() {
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    }
+
+    const q = query(guestsCol);
+
+    unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const guests = snapshot.docs
+          .map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }))
+          .sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
+        updateUI(guests);
+      },
+      (error) => {
+        console.error("Error listening to guests:", error);
+      }
+    );
+  }
+
+  function updateUI(guests: any[]) {
+    // 1. Stats
+    const confirmed = guests.filter((g) => g.confirmed);
+    const pending = guests.filter((g) => !g.confirmed);
+
+    const totalGuests = guests.reduce(
+      (acc, g) => acc + (parseInt(g.members) || 0),
+      0
+    );
+    const totalConfirmed = confirmed.reduce(
+      (acc, g) => acc + (parseInt(g.members) || 0),
+      0
+    );
+    const totalPending = totalGuests - totalConfirmed;
+
+    updateText("stat-total", totalGuests.toString());
+    updateText("stat-confirmed", totalConfirmed.toString());
+    updateText("stat-pending", totalPending.toString());
+
+    // 2. Categories
+    // Categories: "Bride's Family", "Groom's Family", "Friends", "Wedding Party", "Other"
+    // Keys in data: 'bride', 'groom', 'friends', 'wedding', 'other'
+    const categories: Record<string, any[]> = {
+      bride: [],
+      groom: [],
+      friends: [],
+      wedding: [],
+      other: [],
+    };
+
+    guests.forEach((g) => {
+      const cat = (g.category || "other").toLowerCase().trim();
+      let key = cat;
+      if (cat === "bride_family") key = "bride";
+      if (cat === "groom_family") key = "groom";
+
+      if (categories[key]) categories[key].push(g);
+      else categories.other.push(g); // fallback
+    });
+
+    renderList("bride", categories.bride);
+    renderList("groom", categories.groom);
+    renderList("friends", categories.friends);
+    renderList("wedding", categories.wedding);
+    renderList("other", categories.other);
+  }
+
+  function renderList(category: string, items: any[]) {
+    const listId = `list-${category}`;
+    const container = document.getElementById(listId);
+    if (container) {
+      // Hide/Show Section
+      const section = container.closest("section");
+      if (section) {
+        section.style.display = items.length > 0 ? "flex" : "none";
+      }
+      container.innerHTML = items.map((g) => createGuestHTML(g)).join("");
+    }
+  }
+
+  function createGuestHTML(guest: any) {
+    // Matches GuestItem.astro
+    return `
+        <button
+            class="open-guest-popup-btn w-full text-left group"
+            data-id="${guest.id}"
+            data-name="${guest.name}"
+            data-members="${guest.members}"
+            data-category="${guest.category}"
+            data-confirmed="${guest.confirmed}"
+            data-invited="${guest.invited}"
+            data-notes="${guest.notes || ""}"
+            data-member-names='${JSON.stringify(guest.memberNames || [])}'>
+            <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm hover:shadow-md transition-all flex justify-between items-center gap-3">
+                <div class="flex flex-col gap-1">
+                    <span class="font-semibold text-stone-900 text-lg leading-tight">${guest.name}</span>
+                    <span class="text-xs text-stone-500 font-medium tracking-wide uppercase">
+                        ${guest.category} • ${guest.members} members
+                        ${guest.memberNames && guest.memberNames.length > 0 ? `<br/><span class="text-stone-400 capitalize normal-case">${guest.memberNames.join(", ")}</span>` : ""}
+                    </span>
+                </div>
+                <div class="flex gap-2">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center transition-colors ${guest.invited ? "bg-purple-100 text-purple-600" : "bg-stone-100 text-stone-300"}">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
+                            <path d="M1.5 8.67v8.58a3 3 0 003 3h15a3 3 0 003-3V8.67l-8.928 5.493a3 3 0 01-3.144 0L1.5 8.67z" />
+                            <path d="M22.5 6.908V6.75a3 3 0 00-3-3h-15a3 3 0 00-3 3v.158l9.714 5.978a1.5 1.5 0 001.572 0L22.5 6.908z" />
+                        </svg>
+                    </div>
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center transition-colors ${guest.confirmed ? "bg-emerald-100 text-emerald-600" : "bg-stone-100 text-stone-300"}">
+                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
+                            <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm13.36-1.814a.75.75 0 10-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 00-1.06 1.06l2.25 2.25a.75.75 0 001.14-.094l3.75-5.25z" clip-rule="evenodd" />
+                         </svg>
+                    </div>
+                </div>
+            </div>
+        </button>
+        `;
+  }
+
+  function updateText(id: string, text: string) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+</script>

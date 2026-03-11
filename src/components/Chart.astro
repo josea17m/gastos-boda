@@ -1,0 +1,82 @@
+---
+interface Props {
+  totalPaid: number;
+  totalSpent: number;
+}
+const { totalPaid, totalSpent } = Astro.props;
+const left = totalSpent - totalPaid;
+---
+
+<div class="relative w-[220px] h-[220px] flex items-center justify-center">
+  <canvas
+    width="220"
+    height="220"
+    id="expenseChart"
+    data-paid={totalPaid}
+    data-left={left}></canvas>
+  <div
+    class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+    <span id="chart-percentage" class="text-3xl font-bold text-stone-800">
+      {Math.round((totalPaid / totalSpent) * 100) || 0}%
+    </span>
+    <span class="text-xs text-stone-500 uppercase tracking-widest font-medium"
+      >Paid</span
+    >
+  </div>
+</div>
+<script>
+  import { Chart, DoughnutController, ArcElement, Tooltip } from "chart.js";
+  Chart.register(DoughnutController, ArcElement, Tooltip);
+
+  const canvas = document.getElementById("expenseChart");
+  const percentageEl = document.getElementById("chart-percentage");
+  let chartInstance = null;
+
+  if (canvas instanceof HTMLCanvasElement) {
+    const paid = parseFloat(canvas.dataset.paid || "0");
+    const left = parseFloat(canvas.dataset.left || "0");
+
+    chartInstance = new Chart(canvas, {
+      type: "doughnut",
+      data: {
+        labels: ["Paid", "Left"],
+        datasets: [
+          {
+            data: [paid, left],
+            backgroundColor: ["#22c55e", "#ef4444"],
+            borderWidth: 0,
+            hoverBackgroundColor: ["#16a34a", "#dc2626"],
+          },
+        ],
+      },
+      options: {
+        cutout: "80%",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: (context) => `$${context.raw}`,
+            },
+          },
+        },
+      },
+    });
+  }
+
+  document.addEventListener("update-chart", (e: any) => {
+    const { totalSpent, totalPaid } = e.detail;
+    const left = Math.max(0, totalSpent - totalPaid);
+
+    if (chartInstance) {
+      chartInstance.data.datasets[0].data = [totalPaid, left];
+      chartInstance.update();
+    }
+
+    if (percentageEl) {
+      const percent =
+        totalSpent > 0 ? Math.round((totalPaid / totalSpent) * 100) : 0;
+      percentageEl.textContent = `${percent}%`;
+    }
+  });
+</script>

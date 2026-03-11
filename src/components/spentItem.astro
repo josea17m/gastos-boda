@@ -1,0 +1,38 @@
+---
+interface Props {
+  id: string;
+  name: string;
+  amount: number;
+  paid: number;
+  category?: string;
+  status?: string;
+  method?: string;
+}
+
+const { id, name, amount, paid, category, status, method } = Astro.props;
+import { formatCurrency } from "../lib/utils";
+---
+
+<button
+  class="open-popup-btn"
+  data-id={id}
+  data-name={name}
+  data-amount={amount}
+  data-paid={paid}
+  data-category={category}
+  data-status={status}
+  data-method={method}>
+  <div
+    class="text-xl rounded-2xl border border-gray-300 flex justify-between items-center p-4 shadow-xl w-full">
+    <span>{name}</span>
+
+    <div class="flex gap-1">
+      <span class="text-sm font-semibold text-green-500"
+        >{formatCurrency(paid)}</span
+      >
+      <span class="font-semibold text-red-500"
+        >{formatCurrency(amount - paid)}</span
+      >
+    </div>
+  </div>
+</button>

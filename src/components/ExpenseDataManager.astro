@@ -1,0 +1,186 @@
+<script>
+  import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
+  import { db, auth } from "../lib/firebase";
+  import { formatCurrency } from "../lib/utils";
+
+  interface Expense {
+    id: string;
+    name: string;
+    amount: number;
+    paid: number;
+    category?: string;
+    status?: string;
+    method?: string;
+    order?: number;
+  }
+
+  const expensesCol = collection(db, "expenses");
+  // We can use onSnapshot for real-time updates!
+
+  let unsubscribe: any = null;
+
+  auth.onAuthStateChanged((user) => {
+    if (user) {
+      startListening();
+    } else {
+      if (unsubscribe) unsubscribe();
+      // Clear UI?
+    }
+  });
+
+  function startListening() {
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    }
+
+    // Query all expenses (removed orderBy to include items without 'order' field)
+    const q = query(expensesCol);
+
+    unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const expenses = snapshot.docs
+          .map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }))
+          .sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
+        updateUI(expenses);
+      },
+      (error) => {
+        console.error("Error listening to expenses:", error);
+      }
+    );
+  }
+
+  function updateUI(expenses: any[]) {
+    console.log("expenses", expenses);
+    // 1. Calculate stats
+    const purchased = expenses.filter(
+      (e) => e.status === "purchased" || !e.status
+    );
+    const pending = expenses.filter((e) => e.status === "pending");
+
+    const totalSpent = purchased.reduce((acc, e) => acc + (e.amount || 0), 0);
+    const totalPaid = expenses.reduce((acc, e) => acc + (e.paid || 0), 0);
+    const totalToBuy = pending.reduce((acc, e) => acc + (e.amount || 0), 0);
+
+    // Update Header Stats
+    updateText("stat-spent", formatCurrency(totalSpent));
+    updateText("stat-paid", formatCurrency(totalPaid));
+    updateText("stat-tobuy", formatCurrency(totalToBuy));
+
+    // Update Chart
+    const event = new CustomEvent("update-chart", {
+      detail: { totalSpent, totalPaid },
+    });
+    document.dispatchEvent(event);
+
+    // 2. Render Lists
+    // We need to clear existing server-rendered lists (which are empty or stale) and render new ones
+    // But doing full DOM generation in JS is tedious.
+    // A better approach for Astro + Client Data is often to use a Store or just basic DOM manipulation if simple.
+
+    // Since we have specific categories, we need to bucket them.
+    const categories: Record<string, any[]> = {
+      wedding: [],
+      honeymoon: [],
+      apartment: [],
+      other: [],
+    };
+    const pendingCategories: Record<string, any[]> = {
+      wedding: [],
+      honeymoon: [],
+      apartment: [],
+      other: [],
+    };
+
+    purchased.forEach((e) => {
+      let cat = (e.category || "other").toLowerCase().trim();
+      if (cat === "apartamento") cat = "apartment";
+
+      if (categories[cat]) categories[cat].push(e);
+      else categories.other.push(e);
+    });
+
+    pending.forEach((e) => {
+      let cat = (e.category || "other").toLowerCase().trim();
+      if (cat === "apartamento") cat = "apartment";
+
+      if (pendingCategories[cat]) pendingCategories[cat].push(e);
+      else pendingCategories.other.push(e);
+    });
+
+    renderCategoryGroup("purchased", categories);
+    renderCategoryGroup("pending", pendingCategories);
+
+    // Update Counts
+    updateText("count-purchased", `${purchased.length} items`);
+    updateText("count-pending", `${pending.length} items`);
+  }
+
+  function renderCategoryGroup(type: "purchased" | "pending", groups: any) {
+    Object.keys(groups).forEach((cat) => {
+      const listId = `list-${type}-${cat}`;
+      const container = document.getElementById(listId);
+      if (container) {
+        const items = groups[cat];
+
+        // Hide/Show Section
+        const section = container.closest("section");
+        if (section) {
+          if (items.length > 0) {
+            section.style.display = "flex";
+          } else {
+            section.style.display = "none";
+          }
+        }
+
+        container.innerHTML = items
+          .map((item: Expense) => createItemHTML(item))
+          .join("");
+      }
+    });
+  }
+
+  function createItemHTML(item: Expense) {
+    // Matches spentItem.astro structure
+    return `
+        <button
+            class="open-popup-btn w-full text-left group"
+            data-id="${item.id}"
+            data-name="${item.name}"
+            data-amount="${item.amount}"
+            data-paid="${item.paid}"
+            data-category="${item.category || "wedding"}"
+            data-status="${item.status || "purchased"}"
+            data-method="${item.method || "cash"}">
+            <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm hover:shadow-md transition-all flex justify-between items-center gap-3">
+                <div class="flex flex-col gap-1">
+                    <span class="font-semibold text-stone-900 text-lg leading-tight first-letter:uppercase">${item.name}</span>
+                    <span class="text-xs text-stone-500 font-medium tracking-wide uppercase">
+                        ${item.category || "wedding"} • ${item.method || "cash"}
+                    </span>
+                </div>
+                <div class="flex flex-col items-end gap-1">
+                     <span class="font-bold text-stone-900 text-lg tracking-tight">${formatCurrency(item.amount)}</span>
+                     <div class="flex gap-2 text-xs font-medium">
+                        <span class="text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Paid: ${formatCurrency(item.paid)}</span>
+                        ${
+                          item.amount - item.paid > 0
+                            ? `<span class="text-red-500 bg-red-50 px-2 py-0.5 rounded-full">Left: ${formatCurrency(item.amount - item.paid)}</span>`
+                            : ""
+                        }
+                     </div>
+                </div>
+            </div>
+        </button>
+        `;
+  }
+
+  function updateText(id: string, text: string) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+</script>

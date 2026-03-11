@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+.popup-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.popup-open #popup-content {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 50ms ease, transform 50ms ease;
+}
+
+.popup-close {
+  opacity: 0;
+  
+}
+
+.popup-close #popup-content {
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 50ms ease, transform 50ms ease;
+}

@@ -1,16 +1,464 @@
 ---
+export const prerender = false;
 
+import "../styles/global.css";
+import SpentItem from "../components/spentItem.astro";
+import Popup from "../components/Popup.astro";
+import ExpenseDataManager from "../components/ExpenseDataManager.astro";
+import Chart from "../components/Chart.astro";
+import AuthCheck from "../components/AuthCheck.astro";
+import SettingsPopup from "../components/SettingsPopup.astro";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "../lib/firebase";
+
+import { formatCurrency } from "../lib/utils";
+
+interface Expense {
+  name: string;
+  amount: number;
+  paid: number;
+  category?: string;
+  status?: string; // 'pending' | 'purchased'
+  method?: string; // 'cash' | 'debit' | 'credit'
+  order?: number;
+}
+
+const expensesCol = collection(db, "expenses");
+let docs: any[] = [];
+try {
+  if (import.meta.env.PROD) {
+    // In production (Netlify), we might not have credentials for SSR.
+    // rely on client side.
+  } else {
+    // Dev mode
+    const snapshot = await getDocs(expensesCol);
+    docs = snapshot.docs;
+  }
+} catch (e) {
+  // Gracefull fallback for SSR without auth
+  // console.log("SSR Fetch skipped or failed:", e);
+}
+
+// Calculate Totals based on Status
+const totalSpent = docs.reduce((acc, doc) => {
+  const data = doc.data() as Expense;
+  // If purchased, it counts as spent (liabilities + cash out)
+  if (data.status === "purchased" || !data.status) {
+    // fallback for legacy
+    return acc + data.amount;
+  }
+  return acc;
+}, 0);
+
+const totalPaid = docs.reduce((acc, doc) => {
+  const data = doc.data() as Expense;
+  return acc + (data.paid || 0);
+}, 0);
+
+// "Left to buy" is the sum of pending items
+const totalToBuy = docs.reduce((acc, doc) => {
+  const data = doc.data() as Expense;
+  if (data.status === "pending") {
+    return acc + data.amount;
+  }
+  return acc;
+}, 0);
+
+// Total Left (Original logic was simple subtraction, but now we have Pending items)
+// Let's redefine "Left to buy" as "Pending Items Amount"
+// And maybe "Debt" as "Spent - Paid"?
+
+const totalDebt = totalSpent - totalPaid;
+
+const expenses = docs.map((doc) => ({
+  id: doc.id,
+  ...(doc.data() as Expense),
+}));
+
+// Group expenses
+const pendingExpenses = expenses.filter((e) => e.status === "pending");
+const purchasedExpenses = expenses.filter(
+  (e) => e.status === "purchased" || !e.status
+);
+
+// Sort expenses by order
+purchasedExpenses.sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
+pendingExpenses.sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
+
+const categories = {
+  wedding: [] as typeof expenses,
+  honeymoon: [] as typeof expenses,
+  apartment: [] as typeof expenses,
+  other: [] as typeof expenses,
+};
+
+purchasedExpenses.forEach((expense) => {
+  const cat = expense.category?.toLowerCase() || "other";
+  if (cat in categories) {
+    categories[cat as keyof typeof categories].push(expense);
+  } else {
+    categories.other.push(expense);
+  }
+});
+
+const pendingCategories = {
+  wedding: [] as typeof expenses,
+  honeymoon: [] as typeof expenses,
+  apartment: [] as typeof expenses,
+  other: [] as typeof expenses,
+};
+
+pendingExpenses.forEach((expense) => {
+  const cat = expense.category?.toLowerCase() || "other";
+  if (cat in pendingCategories) {
+    pendingCategories[cat as keyof typeof pendingCategories].push(expense);
+  } else {
+    pendingCategories.other.push(expense);
+  }
+});
 ---
 
 <html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="generator" content={Astro.generator} />
+    <title>Gastos de la Boda</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: "Outfit", sans-serif;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: "Outfit", serif;
+      }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-stone-800 pb-32">
+    <AuthCheck>
+      <nav
+        class="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 p-4 z-40 flex justify-around items-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] text-xs font-medium">
+        <a href="/" class="flex flex-col items-center gap-1 text-stone-900">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-6 h-6">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+            ></path>
+          </svg>
+          Budget
+        </a>
+        <a
+          href="/guests"
+          class="flex flex-col items-center gap-1 text-stone-400 hover:text-stone-900 transition-colors">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-6 h-6">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
+            ></path>
+          </svg>
+          Guests
+        </a>
+      </nav>
+      <main class="flex flex-col gap-8 p-4 md:p-8 max-w-3xl mx-auto w-full">
+        <!-- HEADER & TOTALS -->
+        <section class="flex flex-col gap-6 relative">
+          <div class="flex items-center justify-between mt-4">
+            <h1 class="text-4xl font-bold text-center text-stone-900">
+              Wedding Budget
+            </h1>
+            <button
+              id="open-settings-btn"
+              class="p-2 text-stone-400 hover:text-stone-900 hover:bg-stone-100 rounded-full transition-all">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke-width="1.5"
+                stroke="currentColor"
+                class="w-6 h-6">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M10.343 3.94c.09-.542.56-.94 1.11-.94h1.093c.55 0 1.02.398 1.11.94l.149.894c.07.424.384.764.78.93.398.164.855.142 1.205-.108l.737-.527a1.125 1.125 0 011.45.12l.773.774c.39.389.44 1.002.12 1.45l-.527.737c-.25.35-.272.806-.107 1.204.165.397.505.71.93.78l.893.15c.543.09.94.56.94 1.109v1.094c0 .55-.397 1.02-.94 1.11l-.893.149c-.425.07-.765.383-.93.78-.165.398-.143.854.107 1.204l.527.738c.32.447.269 1.06-.12 1.45l-.774.773a1.125 1.125 0 01-1.449.12l-.738-.527c-.35-.25-.806-.272-1.203-.107-.397.165-.71.505-.781.929l-.149.894c-.09.542-.56.94-1.11.94h-1.094c-.55 0-1.019-.398-1.11-.94l-.148-.894c-.071-.424-.384-.764-.781-.93-.398-.164-.854-.142-1.204.108l-.738.527c-.447.32-1.06.269-1.45-.12l-.773-.774a1.125 1.125 0 01-.12-1.45l.527-.737c.25-.35.273-.806.108-1.204-.165-.397-.505-.71-.93-.78l-.894-.15c-.542-.09-.94-.56-.94-1.109v-1.094c0-.55.398-1.02.94-1.11l.894-.149c.424-.07.765-.383.93-.78.165-.398.143-.854-.107-1.204l-.527-.738a1.125 1.125 0 01.12-1.45l.773-.773a1.125 1.125 0 011.45-.12l.737.527c.35.25.807.272 1.204.107.397-.165.71-.505.78-.929l.15-.894z"
+                ></path>
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div
+            class="bg-white rounded-3xl p-6 shadow-sm border border-stone-100 flex flex-col md:flex-row items-center gap-8">
+            <div class="w-full md:w-1/2 flex justify-center">
+              <Chart totalPaid={totalPaid} totalSpent={totalSpent} />
+            </div>
+
+            <div class="w-full md:w-1/2 grid grid-cols-1 gap-4">
+              <div
+                class="flex justify-between items-center p-3 bg-red-50 rounded-xl border border-red-100">
+                <div class="flex flex-col">
+                  <span
+                    class="text-sm text-red-600 font-medium uppercase tracking-wider"
+                    >Total Spent</span
+                  >
+                  <span class="text-xs text-red-400 opacity-75"
+                    >Committed cost</span
+                  >
+                </div>
+                <p id="stat-spent" class="text-xl font-bold text-red-700">
+                  {formatCurrency(totalSpent)}
+                </p>
+              </div>
+
+              <div
+                class="flex justify-between items-center p-3 bg-emerald-50 rounded-xl border border-emerald-100">
+                <div class="flex flex-col">
+                  <span
+                    class="text-sm text-emerald-600 font-medium uppercase tracking-wider"
+                    >Paid</span
+                  >
+                  <span class="text-xs text-emerald-400 opacity-75"
+                    >Cash out</span
+                  >
+                </div>
+                <p id="stat-paid" class="text-xl font-bold text-emerald-700">
+                  {formatCurrency(totalPaid)}
+                </p>
+              </div>
+
+              <div
+                class="flex justify-between items-center p-3 bg-blue-50 rounded-xl border border-blue-100">
+                <div class="flex flex-col">
+                  <span
+                    class="text-sm text-blue-600 font-medium uppercase tracking-wider"
+                    >To Buy</span
+                  >
+                  <span class="text-xs text-blue-400 opacity-75">Projected</span
+                  >
+                </div>
+                <p id="stat-tobuy" class="text-xl font-bold text-blue-700">
+                  {formatCurrency(totalToBuy)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <button
+          id="create-expense-btn"
+          class="bg-stone-900 text-white w-full py-4 rounded-2xl text-lg font-medium shadow-lg hover:bg-stone-800 hover:scale-[1.01] transition-all active:scale-95 flex items-center justify-center gap-2 group">
+          <span>+</span> Add New Expense
+        </button>
+
+        <div class="flex flex-col gap-10">
+          <div>
+            <h2
+              class="text-3xl font-semibold text-stone-900 mb-6 flex items-center gap-3">
+              Purchased
+              <span
+                id="count-purchased"
+                class="text-sm font-sans font-normal bg-stone-200 text-stone-600 px-3 py-1 rounded-full"
+                >0 items</span
+              >
+            </h2>
+            <div>
+              <!-- WEDDING -->
+              <section class="flex flex-col gap-2">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Wedding
+                </h3>
+                <div
+                  id="list-purchased-wedding"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- HONEYMOON -->
+              <section class="flex flex-col gap-2">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Honeymoon
+                </h3>
+                <div
+                  id="list-purchased-honeymoon"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- APARTMENT -->
+              <section class="flex flex-col gap-2">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Apartment
+                </h3>
+                <div
+                  id="list-purchased-apartment"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- OTHER -->
+              <section class="flex flex-col gap-2">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Other
+                </h3>
+                <div
+                  id="list-purchased-other"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+            </div>
+            <!-- End of Purchased block -->
+
+            <!-- TO BUY / PENDING SECTION -->
+            <div class="mt-8">
+              <h2
+                class="text-3xl font-semibold text-stone-900 mb-6 flex items-center gap-3">
+                To Buy
+                <span
+                  id="count-pending"
+                  class="text-sm font-sans font-normal bg-stone-200 text-stone-600 px-3 py-1 rounded-full"
+                  >0 items</span
+                >
+              </h2>
+
+              <!-- PENDING WEDDING -->
+              <section class="flex flex-col gap-2 mb-6">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Wedding
+                </h3>
+                <div
+                  id="list-pending-wedding"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- PENDING HONEYMOON -->
+              <section class="flex flex-col gap-2 mb-6">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Honeymoon
+                </h3>
+                <div
+                  id="list-pending-honeymoon"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- PENDING APARTMENT -->
+              <section class="flex flex-col gap-2 mb-6">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Apartment
+                </h3>
+                <div
+                  id="list-pending-apartment"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+
+              <!-- PENDING OTHER -->
+              <section class="flex flex-col gap-2 mb-6">
+                <h3
+                  class="text-xl font-semibold border-b border-stone-200 pb-2 text-stone-500 mb-2">
+                  Other
+                </h3>
+                <div
+                  id="list-pending-other"
+                  class="sortable-list flex flex-col gap-3">
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <SettingsPopup />
+        <Popup />
+        <ExpenseDataManager />
+        <script>
+          import Sortable from "sortablejs";
+          import { writeBatch, doc } from "firebase/firestore";
+          import { db } from "../lib/firebase";
+
+          const openSettingsBtn = document.getElementById("open-settings-btn");
+          openSettingsBtn?.addEventListener("click", () => {
+            document.dispatchEvent(new Event("open-settings"));
+          });
+
+          const lists = document.querySelectorAll(".sortable-list");
+
+          lists.forEach((list) => {
+            new Sortable(list as HTMLElement, {
+              animation: 150,
+              delay: 200, // 200ms trigger for touch/click to distinguish from tap
+              delayOnTouchOnly: true, // Only delay on touch devices
+              onEnd: async (evt) => {
+                const itemEl = evt.item;
+                const newIndex = evt.newIndex;
+                const oldIndex = evt.oldIndex;
+
+                if (newIndex === oldIndex) return;
+
+                // Get all items in the new order
+                const parent = evt.to;
+                const items = Array.from(parent.children) as HTMLElement[];
+
+                // Create batch update
+                const batch = writeBatch(db);
+
+                items.forEach((item, index) => {
+                  // Assuming 'open-popup-btn' is the button (SpentItem) or it's wrapped
+                  // SpentItem is the button itself so it has data-id
+                  const btn =
+                    item.tagName === "BUTTON"
+                      ? item
+                      : item.querySelector("button");
+                  const id = btn?.dataset.id;
+
+                  if (id) {
+                    const ref = doc(db, "expenses", id);
+                    batch.update(ref, { order: index });
+                  }
+                });
+
+                try {
+                  await batch.commit();
+                  console.log("Order updated!");
+                } catch (error) {
+                  console.error("Error updating order:", error);
+                  alert("Failed to save new order.");
+                }
+              },
+            });
+          });
+        </script>
+      </main>
+    </AuthCheck>
+  </body>
 </html>
